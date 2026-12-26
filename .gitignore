@@ -1,0 +1,15 @@
+data/*
+!data/example_session.csv
+
+# Environnement virtuel Python
+.venv/
+
+# Fichiers compilés par Python
+__pycache__/
+*.pyc
+
+# Fichiers système macOS
+.DS_Store
+
+# Réglages personnels de VS Code
+.vscode/
