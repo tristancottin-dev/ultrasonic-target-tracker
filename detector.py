@@ -82,14 +82,3 @@ class Detector:
         self.candidate = None
         self.n_candidate = 0
         self.missing_count = 0
-
-
-if __name__ == "__main__":
-    # Quick check: an outlier, a real target change, a dropout, then a new target.
-    det = Detector()
-    readings = [50, 51, 50, 52, 51, 130, 51, 50,
-                120, 121, 120, 119, -1, -1, -1, -1, -1, 80, 81]
-    for i, d in enumerate(readings):
-        t = i * 0.05
-        event = det.update(t, d)
-        print(f"t={t:.2f}s  d={d:4} cm  state={det.state:8}  {event or ''}")
