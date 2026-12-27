@@ -3,15 +3,16 @@ import os
 import time
 
 
-def creer_fichier():
+def create_log_file():
+    """Create a new CSV file for this session and return (file, writer)."""
     os.makedirs("data", exist_ok=True)
-    nom = f"data/session_{time.strftime('%Y-%m-%d_%H-%M-%S')}.csv"
-    f = open(nom, "w", newline="", encoding="utf-8")
+    path = f"data/session_{time.strftime('%Y-%m-%d_%H-%M-%S')}.csv"
+    f = open(path, "w", newline="", encoding="utf-8")
     writer = csv.writer(f)
-    writer.writerow(["timestamp", "distance", "max", "min", "etat", "evenement"])
-    print("Enregistrement dans", nom)
+    writer.writerow(["timestamp", "distance", "max", "min", "state", "event"])
+    print("Logging to", path)
     return f, writer
 
 
-def ecrire_ligne(writer, t, distance, distmax, distmin, etat, evenement):
-    writer.writerow([t, distance, distmax, distmin, etat, evenement or ""]) 
+def write_row(writer, t, distance, dist_max, dist_min, state, event):
+    writer.writerow([t, distance, dist_max, dist_min, state, event or ""])

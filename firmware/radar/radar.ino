@@ -2,108 +2,113 @@
 
 const int trigPin = 7;
 const int echoPin = 8;
-const int buzzer  = A5;
-const int ledRed  = 13;
-const int DUREE_BIP = 60;     // ms
+const int buzzerPin = A5;
+const int ledPin = 13;
+const int BEEP_DURATION = 60;   // ms
 
-// Reglages modifiables
-int distMax  = 100;   // au-dela (cm) : pas de bip
-int distMin  = 10;    // en dessous (cm) : bip continu
-int freqBip  = 2500;  // Hz
+// Can be changed at runtime over serial (MAX / MIN / FREQ)
+int distMax = 100;     // cm, no beeping beyond this
+int distMin = 10;      // cm, continuous beep below this
+int beepFreq = 2500;   // Hz, the passive buzzer is loudest around 2-4 kHz
 
-LiquidCrystal lcd(12, 11, 5, 4, 3, 2);
+LiquidCrystal lcd(12, 11, 5, 4, 3, 2);   // RS, E, D4, D5, D6, D7
 
-unsigned long dernierBip = 0;
+unsigned long lastBeep = 0;
 
-int mesurerDistance() {
+// Returns the distance in cm, or -1 if no echo came back within ~5 m.
+int measureDistance() {
   digitalWrite(trigPin, LOW);
   delayMicroseconds(2);
   digitalWrite(trigPin, HIGH);
   delayMicroseconds(10);
   digitalWrite(trigPin, LOW);
 
-  long duree = pulseIn(echoPin, HIGH, 30000);
-  if (duree == 0) return -1;
-  return duree * 0.034 / 2;
+  long duration = pulseIn(echoPin, HIGH, 30000);
+  if (duration == 0) return -1;
+  return duration * 0.034 / 2;   // speed of sound, round trip
 }
 
-// Colonnes 0 a 7 de la ligne 2 : la distance
-void afficherDistance(int distance) {
-  String texte;
+// Left half of line 2 (columns 0-7): distance.
+void showDistance(int distance) {
+  String text;
   if (distance < 0 || distance > 400) {
-    texte = "Rien";
+    text = "No echo";
   } else {
-    texte = String(distance) + " cm";
+    text = String(distance) + " cm";
   }
   lcd.setCursor(0, 1);
-  lcd.print(texte);
-  for (int i = texte.length(); i < 8; i++) lcd.print(' ');
+  lcd.print(text);
+  // Pad with spaces to clear leftovers from a longer previous value.
+  for (int i = text.length(); i < 8; i++) lcd.print(' ');
 }
 
-// Colonnes 8 a 15 de la ligne 2 : le texte envoye par Python
-void afficherTexte(String texte) {
-  texte = texte.substring(0, 8);
+// Right half of line 2 (columns 8-15): status text sent by the PC.
+void showStatus(String text) {
+  text = text.substring(0, 8);
   lcd.setCursor(8, 1);
-  lcd.print(texte);
-  for (int i = texte.length(); i < 8; i++) lcd.print(' ');
+  lcd.print(text);
+  for (int i = text.length(); i < 8; i++) lcd.print(' ');
 }
 
-void gererBuzzer(int distance) {
+// Beeps faster as the object gets closer, without blocking the loop.
+void updateBuzzer(int distance) {
   if (distance < 0 || distance > distMax) {
-    noTone(buzzer);
-    digitalWrite(ledRed, LOW);
+    noTone(buzzerPin);
+    digitalWrite(ledPin, LOW);
     return;
   }
 
   if (distance <= distMin) {
-    tone(buzzer, freqBip);
-    digitalWrite(ledRed, HIGH);
+    tone(buzzerPin, beepFreq);
+    digitalWrite(ledPin, HIGH);
     return;
   }
 
-  int intervalle = map(distance, distMin, distMax, 80, 800);
+  int interval = map(distance, distMin, distMax, 80, 800);
 
-  if (millis() - dernierBip >= intervalle) {
-    tone(buzzer, freqBip, DUREE_BIP);
-    digitalWrite(ledRed, HIGH);
-    dernierBip = millis();
+  if (millis() - lastBeep >= interval) {
+    tone(buzzerPin, beepFreq, BEEP_DURATION);
+    digitalWrite(ledPin, HIGH);
+    lastBeep = millis();
   }
 
-  if (millis() - dernierBip >= DUREE_BIP) {
-    digitalWrite(ledRed, LOW);
+  // The LED follows the beep: turn it off once the beep is over.
+  if (millis() - lastBeep >= BEEP_DURATION) {
+    digitalWrite(ledPin, LOW);
   }
 }
 
-// Commandes : "LCD texte", "MAX 150", "MIN 5", "FREQ 3000"
-void lireCommandes() {
+// Commands: "LCD <text>", "MAX <cm>", "MIN <cm>", "FREQ <Hz>"
+void readCommands() {
   if (Serial.available() == 0) return;
 
   String cmd = Serial.readStringUntil('\n');
   cmd.trim();
 
+  // Checked first because the text itself may contain spaces.
   if (cmd.startsWith("LCD ")) {
-    afficherTexte(cmd.substring(4));
+    showStatus(cmd.substring(4));
     return;
   }
 
-  int espace = cmd.indexOf(' ');
-  if (espace < 0) {
+  int space = cmd.indexOf(' ');
+  if (space < 0) {
     Serial.println("ERR format");
     return;
   }
 
-  String nom = cmd.substring(0, espace);
-  int valeur = cmd.substring(espace + 1).toInt();
+  String name = cmd.substring(0, space);
+  int value = cmd.substring(space + 1).toInt();
 
-  if (nom == "MAX" && valeur > distMin) {
-    distMax = valeur;
+  if (name == "MAX" && value > distMin) {
+    distMax = value;
     Serial.println("OK,MAX," + String(distMax));
-  } else if (nom == "MIN" && valeur >= 2 && valeur < distMax) {
-    distMin = valeur;
+  } else if (name == "MIN" && value >= 2 && value < distMax) {
+    distMin = value;
     Serial.println("OK,MIN," + String(distMin));
-  } else if (nom == "FREQ" && valeur >= 100 && valeur <= 5000) {
-    freqBip = valeur;
-    Serial.println("OK,FREQ," + String(freqBip));
+  } else if (name == "FREQ" && value >= 100 && value <= 5000) {
+    beepFreq = value;
+    Serial.println("OK,FREQ," + String(beepFreq));
   } else {
     Serial.println("ERR " + cmd);
   }
@@ -111,23 +116,24 @@ void lireCommandes() {
 
 void setup() {
   Serial.begin(9600);
-  Serial.setTimeout(50);
+  Serial.setTimeout(50);   // readStringUntil never waits more than 50 ms
 
   pinMode(trigPin, OUTPUT);
   pinMode(echoPin, INPUT);
-  pinMode(buzzer, OUTPUT);
-  pinMode(ledRed, OUTPUT);
+  pinMode(buzzerPin, OUTPUT);
+  pinMode(ledPin, OUTPUT);
 
   lcd.begin(16, 2);
   lcd.setCursor(0, 0);
-  lcd.print("Radar de recul");
+  lcd.print("Parking radar");
 }
 
 void loop() {
-  lireCommandes();
+  readCommands();
 
-  int distance = mesurerDistance();
+  int distance = measureDistance();
 
+  // Data frame for the PC: D,distance,max,min
   Serial.print("D,");
   Serial.print(distance);
   Serial.print(",");
@@ -135,8 +141,8 @@ void loop() {
   Serial.print(",");
   Serial.println(distMin);
 
-  afficherDistance(distance);
-  gererBuzzer(distance);
+  showDistance(distance);
+  updateBuzzer(distance);
 
   delay(50);
 }

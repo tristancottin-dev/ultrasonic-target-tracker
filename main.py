@@ -1,62 +1,64 @@
-# Importing Libraries 
-from logger import creer_fichier, ecrire_ligne
+"""Terminal-only version: reads the sensor, logs to CSV and drives the LCD,
+without the GUI. Stop with Ctrl+C."""
+import time
+
 from detector import Detector
-from lcd_detector import afficher_lcd
-from serial_reader import ouvrir_port, lire_mesure
-import time 
+from lcd_display import show_on_lcd
+from logger import create_log_file, write_row
+from serial_reader import open_port, read_measurement
 
-DUREE_ALERTE = 2.0   
+PORT = "/dev/cu.usbmodem101"   # check with `ls /dev/cu.*`
+BAUDRATE = 9600
+ALERT_DURATION = 2.0           # seconds an alert stays on the LCD
 
-TEXTES_ALERTE = {
-    "PERTE_FOCUS": "NO FOCUS",
-    "CIBLE_DISPARUE": "LOST",
+ALERT_TEXT = {
+    "FOCUS_LOST": "NO FOCUS",
+    "TARGET_LOST": "LOST",
 }
 
-# ============ Récupérer les valeurs (serial_reader) et export en csv (logger) ============
-
-arduino = ouvrir_port("/dev/cu.usbmodem101", 9600) 
-mesures = []
+arduino = open_port(PORT, BAUDRATE)
 det = Detector()
-f, writer = creer_fichier()
+f, writer = create_log_file()
 
-texte_lcd = None   
-fin_alerte = 0      
+measurements = []
+lcd_text = None
+alert_until = 0
 
-print("Lecture en cours... (Ctrl+C pour arreter)")
+print("Reading... (Ctrl+C to stop)")
 
 try:
     while True:
-        resultat = lire_mesure(arduino)
-
-        if resultat is None:
+        result = read_measurement(arduino)
+        if result is None:
             continue
 
-        distance, distmax, distmin = resultat
+        distance, dist_max, dist_min = result
         t = time.time()
-        mesures.append(distance)
+        measurements.append(distance)
 
-        evenement = det.update(t, distance)
-        ecrire_ligne(writer, t, distance, distmax, distmin, det.etat, evenement)
+        event = det.update(t, distance)
+        write_row(writer, t, distance, dist_max, dist_min, det.state, event)
 
         if distance < 0:
-            print("Rien", evenement or "")
+            print("no echo", event or "")
         else:
-            print(distance, evenement or "")
+            print(distance, event or "")
 
-        # Choix du texte a afficher sur l'ecran
-        if evenement in TEXTES_ALERTE:
-            texte = TEXTES_ALERTE[evenement]
-            fin_alerte = t + DUREE_ALERTE
-        elif t >= fin_alerte:
-            texte = det.etat
+        # Alerts are short events, so keep them on screen for a moment
+        # instead of switching straight back to the state.
+        if event in ALERT_TEXT:
+            text = ALERT_TEXT[event]
+            alert_until = t + ALERT_DURATION
+        elif t >= alert_until:
+            text = det.state
         else:
-            texte = texte_lcd    # l'alerte reste affichee
+            text = lcd_text
 
-        if texte != texte_lcd:
-            afficher_lcd(arduino, texte)
-            texte_lcd = texte
+        if text != lcd_text:
+            show_on_lcd(arduino, text)
+            lcd_text = text
 
 except KeyboardInterrupt:
-    print("Nombre de mesures : ", len(mesures))
+    print("Measurements:", len(measurements))
     f.close()
     arduino.close()
